@@ -1,0 +1,82 @@
+services:
+  users-db:
+    image: postgres:16-alpine
+    container_name: ecommerce-users-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ecommerce}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ecommerce}
+      POSTGRES_DB: ${POSTGRES_DB:-usersdb}
+    ports:
+      - "5433:5432"
+    volumes:
+      - users_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ecommerce} -d ${POSTGRES_DB:-usersdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  products-db:
+    image: mongo:7
+    container_name: ecommerce-products-db
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-ecommerce}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-ecommerce}
+    ports:
+      - "27017:27017"
+    volumes:
+      - products_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  users-service:
+    build:
+      context: ./services/users-service
+    container_name: ecommerce-users-service
+    environment:
+      HTTP_PORT: 8081
+      DB_HOST: users-db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-ecommerce}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-ecommerce}
+      DB_NAME: ${POSTGRES_DB:-usersdb}
+    ports:
+      - "${USERS_SERVICE_PORT:-8081}:8081"
+    depends_on:
+      users-db:
+        condition: service_healthy
+
+  products-service:
+    build:
+      context: ./services/products-service
+    container_name: ecommerce-products-service
+    environment:
+      HTTP_PORT: 8082
+      MONGO_URI: mongodb://${MONGO_INITDB_ROOT_USERNAME:-ecommerce}:${MONGO_INITDB_ROOT_PASSWORD:-ecommerce}@products-db:27017
+      MONGO_DATABASE: productsdb
+    ports:
+      - "${PRODUCTS_SERVICE_PORT:-8082}:8082"
+    depends_on:
+      products-db:
+        condition: service_healthy
+
+  orders-service:
+    build:
+      context: ./services/orders-service
+    container_name: ecommerce-orders-service
+    environment:
+      HTTP_PORT: 8083
+      USERS_SERVICE_URL: http://users-service:8081
+      PRODUCTS_SERVICE_URL: http://products-service:8082
+    ports:
+      - "${ORDERS_SERVICE_PORT:-8083}:8083"
+    depends_on:
+      - users-service
+      - products-service
+
+volumes:
+  users_data:
+  products_data:
